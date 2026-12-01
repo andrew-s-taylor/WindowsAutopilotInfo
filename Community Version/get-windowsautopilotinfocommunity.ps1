@@ -50,6 +50,7 @@ v5.0.14 - Update device fix from Manel Rodero on bsky
 v5.0.15 - Yet another WAM fix
 v5.0.16 - Fixed sync bug and added Graph disconnect
 v5.0.17 - Added -QRCode to show the hardware hash, group tag, assigned user, computer name and groups as QR codes for the Autopilot Companion App
+v5.0.17 - Fixed per-device serial handling on re-import and wipe, safer delete order, group membership, timeouts, JSON escaping, certificate subject name sign-in and removed Graph module version cap
 #>
 
 <#
@@ -331,7 +332,7 @@ Begin
         if (-not $module)
         {
             Write-Host "Installing module microsoft.graph.authentication"
-            Install-Module microsoft.graph.authentication -Force -ErrorAction Ignore -MaximumVersion 2.9.1
+            Install-Module microsoft.graph.authentication -Force -ErrorAction Ignore
         }
         #Import-Module microsoft.graph.authentication -Scope Global
 
@@ -556,7 +557,6 @@ Get-AutopilotDevice
                 } catch
                 {
                     Write-Error $_.Exception
-                    break
                 }
             }
         }
@@ -610,27 +610,25 @@ Set-AutopilotDevice -id $id -userPrincipalName $userPrincipalName -addressableUs
 
                 $uri = "https://graph.microsoft.com/$graphApiVersion/$Resource/$id/UpdateDeviceProperties"
 
-                $json = "{"
+                # Build the body as an object so quotes/backslashes in values are escaped correctly
+                $body = [ordered]@{}
                 if ($PSBoundParameters.ContainsKey('userPrincipalName'))
                 {
-                    $json = $json + " userPrincipalName: `"$userPrincipalName`","
+                    $body.userPrincipalName = "$userPrincipalName"
                 }
                 if ($PSBoundParameters.ContainsKey('addressableUserName'))
                 {
-                    $json = $json + " addressableUserName: `"$addressableUserName`","
+                    $body.addressableUserName = "$addressableUserName"
                 }
                 if ($PSBoundParameters.ContainsKey('displayName'))
                 {
-                    $json = $json + " displayName: `"$displayName`","
+                    $body.displayName = "$displayName"
                 }
                 if ($PSBoundParameters.ContainsKey('groupTag'))
                 {
-                    $json = $json + " groupTag: `"$groupTag`""
-                } else
-                {
-                    $json = $json.Trim(",")
+                    $body.groupTag = "$groupTag"
                 }
-                $json = $json + " }"
+                $json = $body | ConvertTo-Json
 
                 Write-Verbose "POST $uri`n$json"
 
@@ -640,7 +638,6 @@ Set-AutopilotDevice -id $id -userPrincipalName $userPrincipalName -addressableUs
                 } catch
                 {
                     Write-Error $_.Exception
-                    break
                 }
             }
         }
@@ -690,7 +687,6 @@ Get-AutopilotDevice | Remove-AutopilotDevice
                 } catch
                 {
                     Write-Error $_.Exception
-                    break
                 }
 
             }
@@ -761,7 +757,6 @@ Get-AutopilotImportedDevice
             } catch
             {
                 Write-Error $_.Exception
-                break
             }
 
         }
@@ -809,23 +804,22 @@ Add-AutopilotImportedDevice -serialNumber $serial -hardwareIdentifier $hash -gro
             $graphApiVersion = "beta"
             $Resource = "deviceManagement/importedWindowsAutopilotDeviceIdentities"
             $uri = "https://graph.microsoft.com/$graphApiVersion/$Resource"
-            $json = @"
-{
-    "@odata.type": "#microsoft.graph.importedWindowsAutopilotDeviceIdentity",
-    "groupTag": "$groupTag",
-    "serialNumber": "$serialNumber",
-    "productKey": "",
-    "hardwareIdentifier": "$hardwareIdentifier",
-    "assignedUserPrincipalName": "$assignedUser",
-    "state": {
-        "@odata.type": "microsoft.graph.importedWindowsAutopilotDeviceIdentityState",
-        "deviceImportStatus": "pending",
-        "deviceRegistrationId": "",
-        "deviceErrorCode": 0,
-        "deviceErrorName": ""
-    }
-}
-"@
+            # Build the body as an object so quotes/backslashes in values are escaped correctly
+            $json = [ordered]@{
+                "@odata.type"             = "#microsoft.graph.importedWindowsAutopilotDeviceIdentity"
+                groupTag                  = "$groupTag"
+                serialNumber              = "$serialNumber"
+                productKey                = ""
+                hardwareIdentifier        = "$hardwareIdentifier"
+                assignedUserPrincipalName = "$assignedUser"
+                state                     = [ordered]@{
+                    "@odata.type"        = "microsoft.graph.importedWindowsAutopilotDeviceIdentityState"
+                    deviceImportStatus   = "pending"
+                    deviceRegistrationId = ""
+                    deviceErrorCode      = 0
+                    deviceErrorName      = ""
+                }
+            } | ConvertTo-Json -Depth 5
 
             Write-Verbose "POST $uri`n$json"
 
@@ -835,7 +829,6 @@ Add-AutopilotImportedDevice -serialNumber $serial -hardwareIdentifier $hash -gro
             } catch
             {
                 Write-Error $_.Exception
-                break
             }
 
         }
@@ -879,7 +872,6 @@ Remove-AutopilotImportedDevice -id $id
                 } catch
                 {
                     Write-Error $_.Exception
-                    break
                 }
 
             }
@@ -948,7 +940,6 @@ Get-AutopilotProfile
             } catch
             {
                 Write-Error $_.Exception
-                break
             }
 
         }
@@ -994,7 +985,6 @@ Get-AutopilotProfileAssignedDevices -id $id
                 } catch
                 {
                     Write-Error $_.Exception
-                    break
                 }
             }
         }
@@ -1324,7 +1314,6 @@ Set-AutopilotProfile -ID <guid> -Language "en-us" -displayname "My testing profi
             } catch
             {
                 Write-Error $_.Exception
-                break
             }
 
         }
@@ -1498,7 +1487,6 @@ New-AutopilotProfile -mode UserDrivenAAD -displayName "My testing profile" -Desc
             } catch
             {
                 Write-Error $_.Exception
-                break
             }
 
         }
@@ -1537,7 +1525,6 @@ Remove-AutopilotProfile -id $id
                 } catch
                 {
                     Write-Error $_.Exception
-                    break
                 }
             }
         }
@@ -1591,7 +1578,6 @@ Get-AutopilotProfileAssignments -id $id
                 } catch
                 {
                     Write-Error $_.Exception
-                    break
                 }
 
             }
@@ -1635,7 +1621,6 @@ Remove-AutopilotProfileAssignments -id $id
             } catch
             {
                 Write-Error $_.Exception
-                break
             }
 
         }
@@ -1686,7 +1671,6 @@ Set-AutopilotProfileAssignedGroup -id $id -groupid $groupid
             } catch
             {
                 Write-Error $_.Exception
-                break
             }
         }
 
@@ -1737,7 +1721,6 @@ Get-EnrollmentStatusPage
             } catch
             {
                 Write-Error $_.Exception
-                break
             }
 
         }
@@ -1833,7 +1816,6 @@ Add-EnrollmentStatusPage -Message "Oops an error occured, please contact your su
             } catch
             {
                 Write-Error $_.Exception
-                break
             }
 
         }
@@ -1973,7 +1955,6 @@ Set-EnrollmentStatusPage -id $id -Message "Oops an error occured, please contact
                 } catch
                 {
                     Write-Error $_.Exception
-                    break
                 }
 
             }
@@ -2015,7 +1996,6 @@ Remove-EnrollmentStatusPage -id $id
                 } catch
                 {
                     Write-Error $_.Exception
-                    break
                 }
 
             }
@@ -2057,7 +2037,6 @@ Invoke-AutopilotSync
             } catch
             {
                 Write-Error $_.Exception
-                break
             }
 
         }
@@ -2093,7 +2072,6 @@ Invoke-AutopilotSync
             } catch
             {
                 Write-Error $_.Exception
-                break
             }
 
         }
@@ -2228,7 +2206,6 @@ Get-AutopilotEvent
                 } catch
                 {
                     Write-Error $_.Exception
-                    break
                 }
             }
         }
@@ -2388,10 +2365,15 @@ NAME: import-deviceidentifier
         } elseif ($CertificateThumbprint -ne "")
         {
             Connect-ToGraph -AppId $AppId -CertificateThumbprint $CertificateThumbprint -Tenant $TenantId | Out-Null
+        } elseif ($CertificateSubjectName -ne "")
+        {
+            Connect-ToGraph -AppId $AppId -CertificateSubjectName $CertificateSubjectName -Tenant $TenantId | Out-Null
         } else
         {
-            ##Disable WAM
-            setx MSAL_FORCE_WAM 0
+            ##Disable WAM for this process only (setx only changes the persisted user variable, not the running session)
+            $script:wamOverridden = $true
+            $script:previousMsalForceWam = $env:MSAL_FORCE_WAM
+            $env:MSAL_FORCE_WAM = "0"
             $graph = Connect-ToGraph -scopes "Device.ReadWrite.All, DeviceManagementManagedDevices.ReadWrite.All, DeviceManagementServiceConfig.ReadWrite.All, DeviceManagementScripts.ReadWrite.All"
             Write-Host "Connected to Intune tenant $($graph.TenantId)"
             if ($AddToGroup)
@@ -2541,6 +2523,9 @@ Process
 
             Remove-CimSession $session
         }
+    } elseif (-not $identifier)
+    {
+        Write-Warning "-InputFile is only supported with -identifier, the file will be ignored and nothing will be gathered or imported"
     } else
     {
         write-host "CSV Imported, skipping device check"
@@ -2556,7 +2541,14 @@ End
         {
             if (Test-Path $OutputFile)
             {
-                $computers += Import-Csv -Path $OutputFile
+                if ($identifier)
+                {
+                    # Identifier CSVs are written without a header row
+                    $computers += Import-Csv -Path $OutputFile -Header "Manufacturer", "Model", "Serial"
+                } else
+                {
+                    $computers += Import-Csv -Path $OutputFile
+                }
             }
         }
         if ($Partner)
@@ -2637,176 +2629,213 @@ End
 
         else
         {
-            ##Check if $newdevice is false
-
-            if ($newdevice)
+            # Removes an existing device from Intune, Autopilot and Entra ID (in Microsoft's recommended order)
+            # Returns $true when the Autopilot record is gone and the device can be imported again
+            function Remove-ExistingAutopilotDevice
             {
-                $importStart = Get-Date
-                $imported = @()
-                $computers | ForEach-Object {
-                    # Add the devices
-                    "Adding New Device serial $($serial)"
-                    $importStart = Get-Date
-                    $imported = @()
-                    $computers | ForEach-Object {
-                        $imported += Add-AutopilotImportedDevice -serialNumber $_.'Device Serial Number' -hardwareIdentifier $_.'Hardware Hash' -groupTag $_.'Group Tag' -assignedUser $_.'Assigned User'
-                    }
+                param(
+                    [Parameter(Mandatory = $true)] $AutopilotDevice,
+                    [Parameter(Mandatory = $true)] [string] $SerialNumber
+                )
+                $escapedSerial = $SerialNumber.Replace("'", "''")
+                $aadDeviceIds = @()
+                if ($AutopilotDevice.azureActiveDirectoryDeviceId)
+                {
+                    $aadDeviceIds += $AutopilotDevice.azureActiveDirectoryDeviceId
                 }
-            } else
-            {
-
-                Write-Host "Loading all objects. This can take a while on large tenants"
-                # $aadDevices = getallpagination -url "https://graph.microsoft.com/beta/devices"
-
-                #$devices = getdevicesandusers
-
-                #$intunedevices = $devices | Where-Object { $_.operatingSystem -eq "Windows" }
-
-                # Update existing devices by Thiago Beier https://twitter.com/thiagobeier https://www.linkedin.com/in/tbeier/
-
-                $importStart = Get-Date
-                $imported = @()
-                $computers | ForEach-Object {
-                    $currentSerial = $_.'Device Serial Number'
-                    $device = Get-AutopilotDevice | Where-Object { $_.serialNumber -eq "$($currentSerial)" }
-                    if ($device)
+                try
+                {
+                    # 1. Intune - exact match on serial number (startsWith could match other devices)
+                    $managedDevices = @((Invoke-MgGraphRequest -Uri "https://graph.microsoft.com/beta/deviceManagement/managedDevices?`$filter=serialNumber eq '$escapedSerial'" -Method GET -OutputType PSObject -ErrorAction Stop).value)
+                    if ($managedDevices.Count -eq 0)
                     {
-                        Write-Host "Device already exists in Autopilot"
-                        $sanityCheckModel = $device.model
-                        $sanityCheckLastSeen = $device.lastContactedDateTime.ToString("dddd dd/MM/yyyy hh:mm tt")
-                        Write-Host "AutoPilot indicates model is a $sanityCheckModel, last checked-in $sanityCheckLastSeen."
-                        ##Check if $delete has been set
-                        if ($delete)
+                        Write-Host "Device $SerialNumber not found in Intune"
+                    }
+                    foreach ($managedDevice in $managedDevices)
+                    {
+                        if ($managedDevice.azureADDeviceId)
                         {
-                            Write-Host "Deleting device from AutoPilot"
-                            Remove-AutopilotDevice -id $device.id
-                            Write-Host "Device deleted from AutoPilot"
-
-
-                            #$intunedevicetoremove = $intunedevices | Where-Object { $_.SerialNumber -eq "$($serial)" }
-                            $intunedevicetoremove = (Invoke-MgGraphRequest -Uri "https://graph.microsoft.com/beta/deviceManagement/managedDevices?`$filter=startsWith(serialNumber, '$serial')" -Method GET -OutputType PSObject).value
-                            $intunedeviceid = $intunedevicetoremove.ID
-                            $aaddeviceid = $intunedevicetoremove.AzureADDeviceID
-                            $aaduri = "https://graph.microsoft.com/beta/devices?`$filter=deviceID eq '$aaddeviceid'"
-                            $aadobjectid = ((Invoke-MgGraphRequest -Uri $aaduri -Method GET -OutputType PSObject).value).id
-                            Write-Host "Deleting device from Intune"
-                            Invoke-MgGraphRequest -Uri "https://graph.microsoft.com/beta/deviceManagement/managedDevices/$intunedeviceid" -Method DELETE
-                            Write-Host "Deleted device $serial from Intune"
-
-                            Write-Host "Deleting Device from Entra ID"
-                            Invoke-MgGraphRequest -Uri "https://graph.microsoft.com/beta/devices/$aadobjectid" -Method DELETE
-                            Write-Host "Deleted device from Entra"
-
-                            Write-Host "Adding back to Autopilot"
-                            $imported += Add-AutopilotImportedDevice -serialNumber $_.'Device Serial Number' -hardwareIdentifier $_.'Hardware Hash' -groupTag $_.'Group Tag' -assignedUser $_.'Assigned User'
-
+                            $aadDeviceIds += $managedDevice.azureADDeviceId
                         }
-                        ##Elseif $grouptag is set
-                        elseif ($updatetag)
+                        Write-Host "Deleting device $SerialNumber ($($managedDevice.id)) from Intune"
+                        Invoke-MgGraphRequest -Uri "https://graph.microsoft.com/beta/deviceManagement/managedDevices/$($managedDevice.id)" -Method DELETE -ErrorAction Stop
+                    }
+
+                    # 2. Autopilot
+                    Write-Host "Deleting device $SerialNumber from Autopilot"
+                    Invoke-MgGraphRequest -Uri "https://graph.microsoft.com/beta/deviceManagement/windowsAutopilotDeviceIdentities/$($AutopilotDevice.id)" -Method DELETE -ErrorAction Stop
+
+                    # Autopilot deletion is asynchronous - wait until the record is gone before re-importing
+                    $deleteDeadline = (Get-Date).AddMinutes(15)
+                    do
+                    {
+                        Start-Sleep -Seconds 15
+                        $stillThere = Get-AutopilotDevice -serial $SerialNumber | Where-Object { $_.serialNumber -eq $SerialNumber }
+                        if ($stillThere)
                         {
-                            "Updating Existing Device - Working on device serial $($serial)"
-                            $imported += Set-AutopilotDevice -id $device.Id -groupTag $GroupTag
-
-                        } else
-                        {
-                            ##Prompt to delete or update
-                            if ($Force)
-                            {
-                                $choice = "update"
-                            } else
-                            {
-                                $choice = Read-Host "Do you want to delete or update? (delete/update)"
-                            }
-
-                            if ($choice -eq "delete")
-                            {
-                                # Perform delete action
-                                Write-Output "You chose to delete."
-                                Write-Host "Deleting device from AutoPilot"
-                                Remove-AutopilotDevice -id $device.id
-                                Write-Host "Device deleted from AutoPilot"
-
-
-                                #$intunedevicetoremove = $intunedevices | Where-Object { $_.SerialNumber -eq "$($serial)" }
-                                $intunedevicetoremove = (Invoke-MgGraphRequest -Uri "https://graph.microsoft.com/beta/deviceManagement/managedDevices?`$filter=startsWith(serialNumber, '$serial')" -Method GET -OutputType PSObject).value
-                                $intunedeviceid = $intunedevicetoremove.ID
-                                $aaddeviceid = $intunedevicetoremove.AzureADDeviceID
-                                $aaduri = "https://graph.microsoft.com/beta/devices?`$filter=deviceID eq '$aaddeviceid'"
-                                $aadobjectid = ((Invoke-MgGraphRequest -Uri $aaduri -Method GET -OutputType PSObject).value).id
-                                Write-Host "Deleting device from Intune"
-                                Invoke-MgGraphRequest -Uri "https://graph.microsoft.com/beta/deviceManagement/managedDevices/$intunedeviceid" -Method DELETE
-                                Write-Host "Deleted device $serial from Intune"
-
-                                Write-Host "Deleting Device from Entra ID"
-                                Invoke-MgGraphRequest -Uri "https://graph.microsoft.com/beta/devices/$aadobjectid" -Method DELETE
-                                Write-Host "Deleted device from Entra"
-
-                                Write-Host "Adding back to Autopilot"
-                                $imported += Add-AutopilotImportedDevice -serialNumber $_.'Device Serial Number' -hardwareIdentifier $_.'Hardware Hash' -groupTag $_.'Group Tag' -assignedUser $_.'Assigned User'
-
-                            } elseif ($choice -eq "update")
-                            {
-                                # Perform update action
-                                Write-Output "You chose to update."
-                                "Updating Existing Device - Working on device serial $($serial)"
-                                $imported += Set-AutopilotDevice -id $device.Id -groupTag $GroupTag
-
-                            } else
-                            {
-                                Write-Output "Invalid choice. Please enter 'delete' or 'update'."
-                                exit
-                            }
+                            Write-Host "Waiting for Autopilot to remove device $SerialNumber"
                         }
+                    } while ($stillThere -and (Get-Date) -lt $deleteDeadline)
+                    if ($stillThere)
+                    {
+                        Write-Warning "Device $SerialNumber is still registered in Autopilot after 15 minutes, skipping re-import"
+                        return $false
+                    }
+                    Write-Host "Device $SerialNumber deleted from Autopilot"
+
+                    # 3. Entra ID
+                    foreach ($aadDeviceId in ($aadDeviceIds | Where-Object { $_ -and $_ -ne "00000000-0000-0000-0000-000000000000" } | Select-Object -Unique))
+                    {
+                        $aadObjects = @((Invoke-MgGraphRequest -Uri "https://graph.microsoft.com/beta/devices?`$filter=deviceId eq '$aadDeviceId'" -Method GET -OutputType PSObject -ErrorAction Stop).value)
+                        foreach ($aadObject in $aadObjects)
+                        {
+                            Write-Host "Deleting device $SerialNumber ($($aadObject.id)) from Entra ID"
+                            Invoke-MgGraphRequest -Uri "https://graph.microsoft.com/beta/devices/$($aadObject.id)" -Method DELETE -ErrorAction Stop
+                        }
+                    }
+                    return $true
+                } catch
+                {
+                    Write-Warning "Failed to delete device $($SerialNumber): $($_.Exception.Message)"
+                    return $false
+                }
+            }
+
+            if (-not $newdevice)
+            {
+                Write-Host "Checking for existing devices in Autopilot"
+            }
+
+            $importStart = Get-Date
+            $imported = @()          # import records (importedWindowsAutopilotDeviceIdentities) to wait for
+            $existingDevices = @()   # devices that already existed and were updated in place
+
+            foreach ($computer in $computers)
+            {
+                # Always use the serial number of the device being processed, never the leftover $serial from the Process block
+                $currentSerial = $computer.'Device Serial Number'
+                $existing = $null
+                if (-not $newdevice)
+                {
+                    # Update existing devices by Thiago Beier https://twitter.com/thiagobeier https://www.linkedin.com/in/tbeier/
+                    $existing = Get-AutopilotDevice -serial $currentSerial | Where-Object { $_.serialNumber -eq $currentSerial } | Select-Object -First 1
+                }
+
+                $action = "add"
+                if ($existing)
+                {
+                    Write-Host "Device $currentSerial already exists in Autopilot"
+                    Write-Host "AutoPilot indicates model is a $($existing.model), last checked-in $($existing.lastContactedDateTime)."
+                    if ($delete)
+                    {
+                        $action = "delete"
+                    } elseif ($updatetag -or $Force)
+                    {
+                        $action = "update"
                     } else
                     {
-                        # Add the devices
-                        "Adding New Device serial $($serial)"
-                        $importStart = Get-Date
-                        $imported = @()
-                        $computers | ForEach-Object {
-                            $imported += Add-AutopilotImportedDevice -serialNumber $_.'Device Serial Number' -hardwareIdentifier $_.'Hardware Hash' -groupTag $_.'Group Tag' -assignedUser $_.'Assigned User'
+                        $choice = Read-Host "Device $currentSerial exists. Do you want to delete or update? (delete/update)"
+                        if ($choice -eq "delete" -or $choice -eq "update")
+                        {
+                            $action = $choice
+                        } else
+                        {
+                            Write-Warning "Invalid choice '$choice', skipping device $currentSerial"
+                            $action = "skip"
                         }
                     }
                 }
 
+                switch ($action)
+                {
+                    "delete"
+                    {
+                        if (Remove-ExistingAutopilotDevice -AutopilotDevice $existing -SerialNumber $currentSerial)
+                        {
+                            Write-Host "Adding device $currentSerial back to Autopilot"
+                            $imported += Add-AutopilotImportedDevice -serialNumber $currentSerial -hardwareIdentifier $computer.'Hardware Hash' -groupTag $computer.'Group Tag' -assignedUser $computer.'Assigned User'
+                        }
+                    }
+                    "update"
+                    {
+                        if ($GroupTag -ne "")
+                        {
+                            Write-Host "Updating group tag on existing device $currentSerial to '$GroupTag'"
+                            Set-AutopilotDevice -id $existing.id -groupTag $GroupTag | Out-Null
+                        } else
+                        {
+                            # Don't overwrite an existing group tag with an empty value
+                            Write-Host "No -GroupTag specified, leaving existing group tag on $currentSerial unchanged"
+                        }
+                        $existingDevices += $existing
+                    }
+                    "skip"
+                    {
+                    }
+                    default
+                    {
+                        Write-Host "Adding new device serial $currentSerial"
+                        $imported += Add-AutopilotImportedDevice -serialNumber $currentSerial -hardwareIdentifier $computer.'Hardware Hash' -groupTag $computer.'Group Tag' -assignedUser $computer.'Assigned User'
+                    }
+                }
             }
 
             # Wait until the devices have been imported
-            $processingCount = 1
-            while ($processingCount -gt 0)
+            # Drop failed imports (the helper functions write an error and return nothing), otherwise
+            # Get-AutopilotImportedDevice -id $null would return every import record in the tenant
+            $imported = @($imported | Where-Object { $_ -and $_.id })
+            $current = @()
+            if ($imported.Count -gt 0)
             {
-                $current = @()
-                $processingCount = 0
-                $imported | ForEach-Object {
-                    #$device = Get-AutopilotImportedDevice -id $_.id
-                    $device = Get-AutopilotImportedDevice | Where-Object { $_.serialNumber -eq "$($serial)" }
-                    if ($device.state.deviceImportStatus -eq "unknown")
+                $importDeadline = (Get-Date).AddMinutes(30)
+                $processingCount = 1
+                while ($processingCount -gt 0)
+                {
+                    $current = @()
+                    $processingCount = 0
+                    foreach ($importRecord in $imported)
                     {
-                        $processingCount = $processingCount + 1
+                        $device = Get-AutopilotImportedDevice -id $importRecord.id
+                        if (-not $device)
+                        {
+                            # Lookup failed (e.g. throttling) - try again on the next pass
+                            $processingCount = $processingCount + 1
+                            continue
+                        }
+                        if ($device.state.deviceImportStatus -eq "unknown" -or $device.state.deviceImportStatus -eq "pending")
+                        {
+                            $processingCount = $processingCount + 1
+                        }
+                        $current += $device
                     }
-                    $current += $device
+                    Write-Host "Waiting for $processingCount of $($imported.Count) to be imported"
+                    if ($processingCount -gt 0)
+                    {
+                        if ((Get-Date) -gt $importDeadline)
+                        {
+                            Write-Warning "Timed out after 30 minutes waiting for $processingCount device(s) to be imported"
+                            break
+                        }
+                        Start-Sleep 30
+                    }
                 }
-                $deviceCount = $imported.Length
-                Write-Host "Waiting for $processingCount of $deviceCount to be imported"
-                if ($processingCount -gt 0)
-                {
-                    Start-Sleep 30
+                $importDuration = (Get-Date) - $importStart
+                $importSeconds = [Math]::Ceiling($importDuration.TotalSeconds)
+                $successCount = 0
+                $current | ForEach-Object {
+                    Write-Host "$($_.serialNumber): $($_.state.deviceImportStatus) $($_.state.deviceErrorCode) $($_.state.deviceErrorName)"
+                    if ($_.state.deviceImportStatus -eq "complete")
+                    {
+                        $successCount = $successCount + 1
+                    }
                 }
+                Write-Host "$successCount devices imported successfully. Elapsed time to complete import: $importSeconds seconds"
             }
-            $importDuration = (Get-Date) - $importStart
-            $importSeconds = [Math]::Ceiling($importDuration.TotalSeconds)
-            $successCount = 0
-            $current | ForEach-Object {
-                Write-Host "$($device.serialNumber): $($device.state.deviceImportStatus) $($device.state.deviceErrorCode) $($device.state.deviceErrorName)"
-                if ($device.state.deviceImportStatus -eq "complete")
-                {
-                    $successCount = $successCount + 1
-                }
-            }
-            Write-Host "$successCount devices imported successfully. Elapsed time to complete import: $importSeconds seconds"
 
             # Wait until the devices can be found in Intune (should sync automatically)
             $syncStart = Get-Date
+            $syncDeadline = (Get-Date).AddMinutes(60)
+            $autopilotDevices = @()
             $processingCount = 1
             while ($processingCount -gt 0)
             {
@@ -2833,9 +2862,16 @@ End
                 Write-Host "Waiting for $processingCount of $deviceCount to be synced"
                 if ($processingCount -gt 0)
                 {
+                    if ((Get-Date) -gt $syncDeadline)
+                    {
+                        Write-Warning "Timed out after 60 minutes waiting for $processingCount device(s) to sync"
+                        break
+                    }
                     Start-Sleep 30
                 }
             }
+            # Devices that already existed are also targets for group membership, naming and assignment
+            $autopilotDevices = @($autopilotDevices | Where-Object { $_ }) + @($existingDevices)
             $syncDuration = (Get-Date) - $syncStart
             $syncSeconds = [Math]::Ceiling($syncDuration.TotalSeconds)
             Write-Host "All devices synced. Elapsed time to complete sync: $syncSeconds seconds"
@@ -2843,7 +2879,7 @@ End
             ##Only do this when updatetag is set
             if ($UpdateTag)
             {
-                Get-AutopilotImportedDevice | Where-Object { $_.serialnumber -eq "$serial" } | ForEach-Object { Remove-AutopilotImportedDevice -id $_.id }
+                $current | Where-Object { $_.id } | ForEach-Object { Remove-AutopilotImportedDevice -id $_.id }
                 try
                 {
                     Invoke-AutopilotSync -ErrorAction Stop
@@ -2855,52 +2891,74 @@ End
                     Invoke-AutopilotSync
                 }
             }
-            # Add the device to the specified AAD group
-            # Add the device to the specified AAD group
+
+            $emptyGuid = "00000000-0000-0000-0000-000000000000"
+
+            # Add the devices to the specified Entra groups
             if ($AddToGroup)
             {
-                foreach ($ADGroup in $AddToGroup)
+                foreach ($ADGroup in ($AddToGroup | Where-Object { $_ }))
                 {
-                    #$aadGroup = Get-MgGroup -Filter "DisplayName eq '$ADGroup'"
-                    $guri = "https://graph.microsoft.com/beta/groups?`$filter=displayName eq '$ADGroup'"
-                    $aadGroup = (Invoke-MgGraphRequest -Uri $guri -Method GET -OutputType PSObject).value
-                    if ($aadGroup)
-                    {
-                        $autopilotDevices | ForEach-Object {
-                            $uri = "https://graph.microsoft.com/beta/devices?`$filter=deviceId eq '" + $_.azureActiveDirectoryDeviceId + "'"
-                            $aadDevice = (Invoke-MgGraphRequest -Uri $uri -Method GET -OutputType PSObject -SkipHttpErrorCheck).value
-                            if ($aadDevice)
-                            {
-                                Write-Host "Adding device $($aadDevice.displayName) to group $ADGroup"
-                                $egrpid = $aadGroup.Id
-                                $edvcid = $aadDevice.id
-
-                                #New-MgGroupMember -GroupId $aadGroup.Id -DirectoryObjectId $aadDevice.id
-                                ##Use Graph
-                                $eguri = "https://graph.microsoft.com/beta/groups/$egrpid/members/`$ref"
-                                $json = @"
-
-                            {
-                                "@odata.id": "https://graph.microsoft.com/beta/directoryObjects/$edvcid"
-                              }
-"@
-                                Invoke-MgGraphRequest -Method POST -Uri $eguri -Body $json -ContentType "application/json" -OutputType PSObject
-                            } else
-                            {
-                                Write-Error "Unable to find Entra device with ID $($aadDevice.deviceId)"
-                            }
-                        }
-                        Write-Host "Added devices to group '$ADGroup' ($($aadGroup.Id))"
-                    } else
+                    $escapedGroup = $ADGroup.Replace("'", "''")
+                    $guri = "https://graph.microsoft.com/beta/groups?`$filter=displayName eq '$escapedGroup'&`$select=id,displayName"
+                    $aadGroups = @((Invoke-MgGraphRequest -Uri $guri -Method GET -OutputType PSObject).value)
+                    if ($aadGroups.Count -eq 0)
                     {
                         Write-Error "Unable to find group $ADGroup"
+                        continue
                     }
+                    if ($aadGroups.Count -gt 1)
+                    {
+                        Write-Error "Found $($aadGroups.Count) groups named '$ADGroup', skipping. Group names used with -AddToGroup must be unique."
+                        continue
+                    }
+                    $egrpid = $aadGroups[0].id
+                    $addedCount = 0
+                    foreach ($apDevice in $autopilotDevices)
+                    {
+                        $entraDeviceId = $apDevice.azureActiveDirectoryDeviceId
+                        if (-not $entraDeviceId -or $entraDeviceId -eq $emptyGuid)
+                        {
+                            Write-Warning "Device $($apDevice.serialNumber) has no Entra device yet, skipping group $ADGroup"
+                            continue
+                        }
+                        $uri = "https://graph.microsoft.com/beta/devices?`$filter=deviceId eq '$entraDeviceId'&`$select=id,displayName"
+                        $aadDevice = @((Invoke-MgGraphRequest -Uri $uri -Method GET -OutputType PSObject -SkipHttpErrorCheck).value) | Select-Object -First 1
+                        if (-not $aadDevice)
+                        {
+                            Write-Error "Unable to find Entra device with ID $entraDeviceId"
+                            continue
+                        }
+                        $eguri = "https://graph.microsoft.com/beta/groups/$egrpid/members/`$ref"
+                        $json = @{ "@odata.id" = "https://graph.microsoft.com/beta/directoryObjects/$($aadDevice.id)" } | ConvertTo-Json
+                        try
+                        {
+                            Invoke-MgGraphRequest -Method POST -Uri $eguri -Body $json -ContentType "application/json" -OutputType PSObject -ErrorAction Stop | Out-Null
+                            Write-Host "Added device $($aadDevice.displayName) to group $ADGroup"
+                            $addedCount++
+                        } catch
+                        {
+                            # Graph returns 400 "added object references already exist" when the device is already a member
+                            if ("$($_.ErrorDetails.Message) $($_.Exception.Message)" -match "already exist")
+                            {
+                                Write-Host "Device $($aadDevice.displayName) is already a member of group $ADGroup"
+                            } else
+                            {
+                                Write-Error "Failed to add device $($aadDevice.displayName) to group $($ADGroup): $($_.Exception.Message)"
+                            }
+                        }
+                    }
+                    Write-Host "Added $addedCount device(s) to group '$ADGroup' ($egrpid)"
                 }
-            } #to deal with the array
+            }
 
             # Assign the computer name
             if ($AssignedComputerName -ne "")
             {
+                if (@($autopilotDevices).Count -gt 1)
+                {
+                    Write-Warning "-AssignedComputerName '$AssignedComputerName' is being applied to $(@($autopilotDevices).Count) devices - they will all get the same name"
+                }
                 $autopilotDevices | ForEach-Object {
                     Set-AutopilotDevice -id $_.Id -displayName $AssignedComputerName
                 }
@@ -2910,13 +2968,14 @@ End
             if ($Assign)
             {
                 $assignStart = Get-Date
+                $assignDeadline = (Get-Date).AddMinutes(60)
                 $processingCount = 1
                 while ($processingCount -gt 0)
                 {
                     $processingCount = 0
                     $autopilotDevices | ForEach-Object {
                         $device = Get-AutopilotDevice -id $_.id -expand
-                        if (-not ($device.deploymentProfileAssignmentStatus.StartsWith("assigned")))
+                        if (-not ("$($device.deploymentProfileAssignmentStatus)".StartsWith("assigned")))
                         {
                             $processingCount = $processingCount + 1
                         }
@@ -2925,31 +2984,52 @@ End
                     Write-Host "Waiting for $processingCount of $deviceCount to be assigned"
                     if ($processingCount -gt 0)
                     {
+                        if ((Get-Date) -gt $assignDeadline)
+                        {
+                            Write-Warning "Timed out after 60 minutes waiting for $processingCount device(s) to be assigned a profile"
+                            break
+                        }
                         Start-Sleep 30
                     }
                 }
                 $assignDuration = (Get-Date) - $assignStart
                 $assignSeconds = [Math]::Ceiling($assignDuration.TotalSeconds)
-                Write-Host "Profiles assigned to all devices. Elapsed time to complete assignment: $assignSeconds seconds"
-                if ($Reboot)
+                if ($processingCount -eq 0)
                 {
-                    Restart-Computer -Force
+                    Write-Host "Profiles assigned to all devices. Elapsed time to complete assignment: $assignSeconds seconds"
                 }
                 if ($Wipe)
                 {
-                    $deviceserial = $serial
-                    ##Find device ID
-                    $deviceuri = "https://graph.microsoft.com/v1.0/deviceManagement/managedDevices?`$filter=serialNumber eq '$serial'"
-                    $deviceid = (Invoke-MgGraphRequest -Uri $deviceuri -Method GET -OutputType PSObject -SkipHttpErrorCheck).value.id
-                    Write-Host "Sending a wipe to $deviceid"
-                    ##Send a wipe
-                    $wipeuri = "https://graph.microsoft.com/v1.0/deviceManagement/managedDevices/$deviceid/wipe"
-                    $wipebody = @{
-                        keepEnrollmentData = $false
-                        keepUserData       = $false
+                    # Wipe each processed device (not just the last serial gathered in the Process block)
+                    foreach ($apDevice in $autopilotDevices)
+                    {
+                        $wipeIds = @()
+                        if ($apDevice.managedDeviceId -and $apDevice.managedDeviceId -ne $emptyGuid)
+                        {
+                            $wipeIds += $apDevice.managedDeviceId
+                        } else
+                        {
+                            $escapedSerial = "$($apDevice.serialNumber)".Replace("'", "''")
+                            $deviceuri = "https://graph.microsoft.com/v1.0/deviceManagement/managedDevices?`$filter=serialNumber eq '$escapedSerial'&`$select=id"
+                            $wipeIds += @((Invoke-MgGraphRequest -Uri $deviceuri -Method GET -OutputType PSObject -SkipHttpErrorCheck).value | Where-Object { $_.id } | ForEach-Object { $_.id })
+                        }
+                        if ($wipeIds.Count -eq 0)
+                        {
+                            Write-Warning "Device $($apDevice.serialNumber) is not managed by Intune, skipping wipe"
+                            continue
+                        }
+                        foreach ($deviceid in $wipeIds)
+                        {
+                            Write-Host "Sending a wipe to $($apDevice.serialNumber) ($deviceid)"
+                            $wipeuri = "https://graph.microsoft.com/v1.0/deviceManagement/managedDevices/$deviceid/wipe"
+                            $wipebody = @{
+                                keepEnrollmentData = $false
+                                keepUserData       = $false
+                            } | ConvertTo-Json
+                            Invoke-MgGraphRequest -Uri $wipeuri -Method POST -Body $wipebody -ContentType "application/json"
+                            Write-Host "Wipe sent to $deviceid"
+                        }
                     }
-                    Invoke-MgGraphRequest -Uri $wipeuri -Method POST -Body $wipebody -ContentType "application/json"
-                    Write-Host "Wipe sent to $deviceid"
                 }
                 if ($Sysprep)
                 {
@@ -2978,15 +3058,23 @@ End
                     Start-Process -NoNewWindow -Wait -FilePath "c:\windows\system32\changepk.exe" -ArgumentList "/ProductKey $ChangePK /NoUI /NoReboot"
                     Restart-Computer -Force
                 }
+                # Reboot last so -Wipe, -Sysprep and -preprov get a chance to run first
+                if ($Reboot)
+                {
+                    Restart-Computer -Force
+                }
 
             }
         }
     }
 
-    ##Re-enable WAM and disconnect from Graph (only when -Online connected to it)
+    ##Restore the previous WAM setting (only if we changed it) and disconnect from Graph (only when -Online connected to it)
+    if ($script:wamOverridden)
+    {
+        $env:MSAL_FORCE_WAM = $script:previousMsalForceWam
+    }
     if ($Online)
     {
-        setx MSAL_FORCE_WAM 1
 
         ##Disconnect from Graph (silently error if not connected)
         try
@@ -3009,8 +3097,8 @@ End
 # SIG # Begin signature block
 # MIIgyAYJKoZIhvcNAQcCoIIguTCCILUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDrrcIxht3bGWbr
-# FYlSkMyw/KagbQb00Qv0sLK9pgd5CKCCGXgwggZkMIIETKADAgECAhAS8XA+9Ydg
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCE8o9t8fC+WmQP
+# 0WISCA7Jn7YCkiciOvldTadeGHZxH6CCGXgwggZkMIIETKADAgECAhAS8XA+9Ydg
 # /3YhZAcZstc+MA0GCSqGSIb3DQEBCwUAMFYxCzAJBgNVBAYTAlBMMSEwHwYDVQQK
 # ExhBc3NlY28gRGF0YSBTeXN0ZW1zIFMuQS4xJDAiBgNVBAMTG0NlcnR1bSBDb2Rl
 # IFNpZ25pbmcgMjAyMSBDQTAeFw0yNjA3MDIxNTEwMjdaFw0yNzA3MDIxNTEwMjZa
@@ -3150,36 +3238,36 @@ End
 # MB8GA1UEChMYQXNzZWNvIERhdGEgU3lzdGVtcyBTLkEuMSQwIgYDVQQDExtDZXJ0
 # dW0gQ29kZSBTaWduaW5nIDIwMjEgQ0ECEBLxcD71h2D/diFkBxmy1z4wDQYJYIZI
 # AWUDBAIBBQCggYgwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYJKoZIhvcN
-# AQkFMQ8XDTI2MTIwMTE2MTQyM1owHAYKKwYBBAGCNwIBCzEOMAwGCisGAQQBgjcC
-# ARUwLwYJKoZIhvcNAQkEMSIEILs03jWQCNZIfHmS15Ktt+kowMRfRluZoluNglVB
-# 8O/PMA0GCSqGSIb3DQEBAQUABIIBgBxND5e0yAeQzSyVg70Bg9/QPDlEAJwyQRDh
-# P8+5cq1Gm+d092VdcRaI9CynoFHMT14Q2LUGltfba0I8wooPeWHUs+jSqbk8IjOB
-# OwePBe7GVjiBZ3f66tvDmlGUrxa7DwJJaFpWjB9+XI1E9c233q5lJvq6Mp5G8g1C
-# Fcmh231ts8y7lxuoY5Jebxe9vT74lWaUSfnUGwKO6sWjHax64Fcc/kg+ogJJyeSU
-# x+LOUl45zFmaPnmYLu1HhqU6uf0OS/oMyFtXbwKbZJvH52Rrj1cq9UgTFccDJNRV
-# J5U+lD5GXdz3OaFN9TQK3byqsq5XXBe5I2O6LWbBBBFXTNqARZJhQ8BKu1J7VZ2P
-# tMJmm4pWDjwUEaFchb15csWvUCdwvuOfX9hZ2tcqKFcFYthA2pwWKR/R/CQ7j7H3
-# /4gBnnjawVFqopobqBM2AZoc+w0VNMYibAqVIBXsU6lvKCs8je/3Z1/4DomMpBQZ
-# g3/8iy6ExSxQmECQJFNsh0EdUAUZ16GCBAIwggP+BgkqhkiG9w0BCQYxggPvMIID
+# AQkFMQ8XDTI2MTIwMTE2Mzg0MlowHAYKKwYBBAGCNwIBCzEOMAwGCisGAQQBgjcC
+# ARUwLwYJKoZIhvcNAQkEMSIEIOz6OYYuHipF6HFubZ4iLzFqYCjz3ZWiuVCPxkln
+# UEqjMA0GCSqGSIb3DQEBAQUABIIBgBxGlbcxOkqWGyiZUWOUH2wEiqYxpqyoQXaS
+# bt5GTZ1bk2hRbwRf6PS3x4jkonNzv5mwe0sdqVJvExt82bxQwq49HEa5N1PHa68e
+# 7+ZAAh/5gl28GD67z+iD90xlALQYlDaQ9k0iYQnbVRBzqP0aGHKzWBnIRcWo8MLj
+# m4ETZsEv/2HIghFdk1xEf+rLEfket5CdabFU7o21XpzUgtcGvetQhhCplBmD4Dft
+# clH4G8I5eqUb61LH5jnoMbvxrYI+xcBunjegsWbkknoQck9pJ1h57+OO70MMnR+R
+# tUiJax2mdLMKMnacKq+61OMqyzWQZzf1X8tbmweyZb540RiKMK5ydzLZLhv6nNK2
+# YbFb7AP2LbMIlr9PTKvwmEat4xPElIZBKXU1xXtASV5oyBhe8HaheUqo3BWfypWZ
+# HSns8jyWAY6X9Ufo2cAhOaiQKj+OT59hzhV0AIEoAdQPSlxy/97JyvATiBrpb1r5
+# ZhyJ/1jvivT8Gibt//n7PkLiNshZL6GCBAIwggP+BgkqhkiG9w0BCQYxggPvMIID
 # 6wIBATBqMFYxCzAJBgNVBAYTAlBMMSEwHwYDVQQKExhBc3NlY28gRGF0YSBTeXN0
 # ZW1zIFMuQS4xJDAiBgNVBAMTG0NlcnR1bSBUaW1lc3RhbXBpbmcgMjAyMSBDQQIQ
 # KPB3wRw2vf5fdDJHcCcuAzANBglghkgBZQMEAgIFAKCCAVYwGgYJKoZIhvcNAQkD
-# MQ0GCyqGSIb3DQEJEAEEMBwGCSqGSIb3DQEJBTEPFw0yNjEyMDExNjE0MjRaMDcG
+# MQ0GCyqGSIb3DQEJEAEEMBwGCSqGSIb3DQEJBTEPFw0yNjEyMDExNjM4NDJaMDcG
 # CyqGSIb3DQEJEAIvMSgwJjAkMCIEIIW+kOEK0kONfMkotq9IsJqyCBd87PiwEmxY
-# 05EFJcQ8MD8GCSqGSIb3DQEJBDEyBDDWFQU6pjBERspcN2lig4B0HSwIlx27bHEm
-# 3kL2Sm9TYFCBLRv4yVwCSQIITmM7/SwwgZ8GCyqGSIb3DQEJEAIMMYGPMIGMMIGJ
+# 05EFJcQ8MD8GCSqGSIb3DQEJBDEyBDD7ht7OF6UMoH1cbn5kyy5vtA9PXzfkTZhe
+# r3ABpYq/aZMXyhVgxHBlGrsslXFT4y0wgZ8GCyqGSIb3DQEJEAIMMYGPMIGMMIGJ
 # MIGGBBRXFGhBDKha80JO+RZKUTYQ9NONmDBuMFqkWDBWMQswCQYDVQQGEwJQTDEh
 # MB8GA1UEChMYQXNzZWNvIERhdGEgU3lzdGVtcyBTLkEuMSQwIgYDVQQDExtDZXJ0
 # dW0gVGltZXN0YW1waW5nIDIwMjEgQ0ECECjwd8EcNr3+X3QyR3AnLgMwDQYJKoZI
-# hvcNAQEBBQAEggIAKt6idm9I1TLH1DIyASSpKNZMqixRmo11zc0jDmCrVZHiA4Sg
-# en1wP2Dhp1KGYlpvEoYZAqcWOZwdUzz1HNhp9Rsa0gg0XgpuISTKf4nnDqgtOxl/
-# YKQL4zesBylmpC2lhmUpzE8xQwHb1wIwrmz5BZZFRfddjHeCDwBLTB9PTIZ+iqk7
-# mkxNNMWjfX5W35xLJQM5cRGcALm+scu4cPzEeNY/QCGKvJr5bezrWijyer4oNWkH
-# Gocdd3OeA3x5AJA/MrEfQySVhq6l+gu8XWhjDRiZHLegiI9Ifkwu86a/JU3BeQ8k
-# sL43r5yJiTJKj1iRNljNe5Svw1Ymz2h+vgiR9iSIjAjJ7PVdPsZ5wgJtSU8yB8Y1
-# OtK2XsUIkLK3AIGW2dzrKrhnzz5D9c/c6IMcRrst2BU/f4vTb+aRSvrJk8sdd8uj
-# 8CwcZHHsyvmiGxonF4CKtKtTKmijHb6Ec8x/DDxJagHahcQkLIlQIW1nEWz+Yh7+
-# GE3l4d8/vcfpWPztjHCgo1Ggjaz5JNhNnyk2BGYFgDwcWnErV28XP72AqYVCoG8E
-# O7aL6fSaLpvG+sDmaKHCtPhVez++P6LKc6egjDTe71M3GncxqEIomUjH8HYKQXHO
-# FOB18nLMc1zcAfy4iwc+qTeV9uF+vdKKcnyi8rS1+z9sEWPuCGX5UCviAgg=
+# hvcNAQEBBQAEggIAp04opXbIzCKs+riVe6eJZeeqGq+2VEzAt1h4EF4qpiOynoOb
+# pZ53cllQT43gYWhovlcGOPvevXJ5tUeiI0WeuJz58+sfONrItX9gUAMheETK8P0Z
+# Q0bkvNNYLC+ZtMtXFo4HK7odEXo/eSwFc2Pm2VbBWO03DNqNQ3XTp4dm1Lz3pV1F
+# /vCA/TWxZngc11uoYgw5ZyQpIXGX/sy/HftQ9pAiVkuXGJl4+ESdtAJOutbl8aUC
+# XLOZRbN2dfN/aqmmqMDMpWmRMdtPR2vtTGNl7Z0YoGJiSLf6NVYac3/P/kHeEYWH
+# pjRSL6RLneiFrqGtrBTurJBhPNbUComlbZx9v2pAwW7NsYr4SOCr6U4wt8MplkWy
+# wo+GgstnCd9TKFr7qdOAOIzhsD97osmHii5aUKxSkm7d8ARkEI/jgt0Lsm+uB92i
+# ySYT3V7knmhgG/oyA9gTq6EIC02ATq4J3dJbLcOWF9sxOb27ntO7sBG3cVrDKsu6
+# 4GxEGdpOaq93XayqdiUVRbeVUUgUhLKLIJtJMjhND4A26EipdcAXyF3TcPivK5R/
+# 4KIghREUXy+DRpw8KE0Gjsftj8BaRTOnIqR5fkztvtGq9P99JamAKewV5VwXxNR2
+# jjopsT+ZgQoUZwK5Ft7TXOnHePQb1sfq1dMAf/JygMLD0ZUiofGWf7a+kbM=
 # SIG # End signature block
