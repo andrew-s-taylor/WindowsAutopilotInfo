@@ -1,17 +1,13 @@
 # QR code output (`-QRCode`)
 
-`get-windowsautopilotinfocommunity.ps1 -QRCode` shows the hardware hash of the device and everything you planned for it as
-QR codes. A phone or tablet running the **Autopilot Companion App** scans them and registers the device in Windows
-Autopilot (Intune), sets the group tag, assigns the primary user and adds the device to groups. Nothing has to be signed in
-on the device that is being enrolled, which is handy during OOBE (Shift+F10, then `powershell`).
+`get-windowsautopilotinfocommunity.ps1 -QRCode` shows the hardware hash of the device and everything you planned for it as QR codes. A phone or tablet running the **Autopilot Companion App** scans them and registers the device in Windows Autopilot (Intune), sets the group tag, assigns the primary user and adds the device to groups. Nothing has to be signed in on the device that is being enrolled, which is handy during OOBE (Shift+F10, then `powershell`).
 
 ```powershell
 Install-Script -Name get-windowsautopilotinfocommunity -Force
 get-windowsautopilotinfocommunity -QRCode -GroupTag Kiosk -AssignedUser JohnDoe@contoso.com -AssignedComputerName KIOSK-001 -AddToGroup "Autopilot - Kiosk"
 ```
 
-A window shows the QR codes one after the other in a loop. Scan every code with the app; the order does not matter and
-repeated codes are ignored. Close the window when the app says that the data is complete.
+A window shows the QR codes one after the other in a loop. Scan every code with the app; the order does not matter and repeated codes are ignored. Close the window when the app says that the data is complete.
 
 | Parameter | Meaning |
 |---|---|
@@ -27,8 +23,7 @@ The script uses the `QRCodeGenerator` module of the PowerShell Gallery (installe
 
 ## Format
 
-A hardware hash is several kilobytes long and does not fit into one QR code. The data is therefore cut into parts, and every
-part is one QR code with the text
+A hardware hash is several kilobytes long and does not fit into one QR code. The data is therefore cut into parts, and every part is one QR code with the text
 
 ```
 AHH1|<set>|<index>/<total>|<data>
